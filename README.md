@@ -5,170 +5,185 @@
 [![React Native](https://img.shields.io/badge/React_Native-20232A?logo=react&logoColor=61DAFB)](https://reactnative.dev/)
 [![Expo](https://img.shields.io/badge/Expo-111827?logo=expo&logoColor=white)](https://expo.dev/)
 [![OpenRouter](https://img.shields.io/badge/OpenRouter-4338CA)](https://openrouter.ai/)
-![Version](https://img.shields.io/badge/version-2.1.0-047857)
-![Status](https://img.shields.io/badge/status-research_prototype-64748b)
+![Version](https://img.shields.io/badge/version-3.0.0-047857)
+![Benchmark](https://img.shields.io/badge/benchmark-300%20slots%20%2B%2090%20controls-2563eb)
 
-An educational robotics quiz application with cross-model question validation and a reproducible LLM benchmark.
+Cross-LLM question generation, analytical validation and reproducible computational assessment for robotics education.
 
-[Overview](#-overview) · [Architecture](#-architecture) · [Results](#-experimental-results) · [Quick start](#-quick-start) · [Dataset](#-research-artifacts)
+[Overview](#-overview) · [Architecture](#-architecture) · [Results](#-experimental-results) · [Quick start](#-quick-start) · [Artifacts](#-research-artifacts)
 
 </div>
 
 ## 🤖 Overview
 
-RoboQuiz-Judge investigates whether a second large language model (LLM) can act as a quality gate for automatically generated multiple-choice questions in robotics education. The React Native application supports interactive practice and an automated experimental mode with detailed inference logs.
+RoboQuiz-Judge is a mobile/web research prototype for on-demand multiple-choice quizzes. One LLM generates a question and key; a different LLM independently solves and evaluates the question. A deterministic gate combines key agreement, uniqueness, ambiguity detection and five quality criteria.
 
-- **Quiz Mode:** ten questions, five alternatives each, immediate answer feedback and explanations. Ling generates questions and GPT-OSS independently evaluates them before presentation.
-- **Benchmark Mode:** 30 scheduled questions across three difficulty levels and five robotics topics. The two models exchange generator and judge roles, with matched topic/difficulty slots.
-- **Research instrumentation:** raw API requests and responses, provider identity when reported, latency, token usage, costs, schema failures, verdicts and checkpoint/resume support.
-- **Extensibility:** model IDs can be replaced in the source to investigate alternative LLM pairs.
+- **Quiz Mode:** ten questions at a selected difficulty, with five alternatives, answer feedback and explanations.
+- **Benchmark Mode:** 300 scheduled generated slots and 90 analytical control variants evaluated by both models.
+- **Research instrumentation:** complete requests/responses, attempts, provider, latency, costs, tokens, verdicts and checkpoint/resume.
+- **Configurable models:** Ling-3.0-flash and GPT-OSS-120B are retained in v3; alternative pairs can be evaluated in future runs.
 
-<p align="center"><img src="assets/interface-modes.svg" alt="Schematic of the two operating modes" width="100%"></p>
-
-*Illustrative interface schematic, not an application screenshot.*
+<img src="assets/interface-modes.svg" alt="Quiz and benchmark interface schematic" width="100%">
 
 ## 🧠 Architecture
 
 ```mermaid
 flowchart TD
     A["Topic + difficulty"] --> B["Generator LLM"]
-    B --> C{"Valid question schema?"}
-    C -->|No| F["Retry within attempt budget / record failure"]
-    C -->|Yes| D["Other LLM: independent judge"]
+    B --> C{"Valid schema?"}
+    C -->|No| F["Bounded retry / abstain"]
+    C -->|Yes| D["Independent judge LLM"]
+    Q["Analytical controls: expected answer sets withheld"] --> D
     D --> E{"Valid judge response?"}
     E -->|No| F
-    E -->|Yes| G{"All acceptance conditions met?"}
-    G -->|Yes| H["Accept question"]
-    G -->|No| I["Reject question"]
-    F --> J["Benchmark logs"]
+    E -->|Yes| G{"All acceptance conditions satisfied?"}
+    G -->|Yes| H["Accept"]
+    G -->|No| I["Reject"]
+    F --> J["Checkpoint and export"]
     H --> J
     I --> J
     H --> K["Quiz presentation"]
+    J --> W["Offline wrong-key counterfactual"]
 ```
 
-The generator supplies a question, five distinct alternatives, a zero-based correct-answer index and a scientific explanation. The judge receives the question and alternatives, topic and difficulty, but not the generator's answer, identity or explanation.
-
-### Acceptance rule
-
-A structurally valid question is accepted only when the judge independently identifies exactly one correct option matching the generator's index, reports no ambiguity and satisfies all five binary criteria:
-
-| Criterion | Purpose |
-|---|---|
-| Scientific correctness | Assess the technical premise and defensible answer |
-| Clarity | Identify unclear wording |
-| Difficulty match | Assess the requested cognitive complexity |
-| Topic relevance | Verify robotics-domain alignment |
-| Distractor quality | Assess the incorrect alternatives |
-
-In mathematical notation, with generator index $k$, judge answer set $S$, ambiguity indicator $b$ and criterion indicators $c_i$:
+The judge receives the stem, alternatives, topic and requested difficulty, but not the original answer key, explanation or generator identity.
 
 $$
-A(q,j)=\mathbf{1}[S=\{k\}](1-b)\prod_{i=1}^{5}c_i.
+A(q,z)=\mathbf{1}[S=\{k\}](1-b)\prod_{i=1}^{5}c_i
 $$
 
-Schema or API failures can be retried up to two attempts per benchmark stage. Semantic rejection is not retried in Benchmark Mode. Quiz Mode instead allows up to three generation/validation cycles per question. A failed or rejected question is not presented as an approved quiz item.
+Here $S$ is the judge's set of defensible answers, $k$ the proposed key, $b$ the ambiguity indicator, and $c_i$ the five criteria: scientific correctness, clarity, difficulty match, topic relevance and distractor quality. Invalid schema or exhausted processing attempts cause abstention rather than semantic approval.
 
 ## 🧪 Experimental protocol
 
-| Parameter | Configuration |
+| Parameter | Setting |
 |---|---|
-| Generator / judge candidates | [Ling 3.0 Flash](https://openrouter.ai/inclusionai/ling-3.0-flash) and [GPT-OSS-120B](https://openrouter.ai/openai/gpt-oss-120b) |
-| Scheduled slots | 30 (15 per generator) |
-| Difficulty | Easy, Medium, Hard — 10 each |
-| Benchmark topics | Industrial, Mobile, Collaborative, Humanoid and Service Robotics |
-| Temperature | Generator: 0.7; judge: 0 |
-| Output budget | 2,048 tokens per call |
-| Timeout | 90 seconds per call |
-| Routing | OpenRouter default; provider logged when available |
-| Baselines | E1: Ling alone; E2: GPT-OSS alone |
-| Cross-validation | E3: Ling → GPT-OSS; E4: GPT-OSS → Ling |
+| Models | [Ling-3.0-flash](https://openrouter.ai/inclusionai/ling-3.0-flash), [GPT-OSS-120B](https://openrouter.ai/openai/gpt-oss-120b) |
+| Main slots | 5 topics × 3 levels × 2 generators × 10 repetitions = 300 |
+| Difficulty | Easy, Medium, Hard (100 slots per level) |
+| Topics | Industrial, Mobile, Collaborative, Humanoid and Service Robotics |
+| Temperature | 0.7 generation; 0 judgment |
+| Output limit / timeout | 2,048 tokens / 90 seconds |
+| Retries | At most two attempts per benchmark stage |
+| Routing | OpenRouter default, actual provider recorded |
+| Baselines | E1 Ling alone; E2 GPT-OSS alone |
+| Cross-judge | E3 Ling → GPT-OSS; E4 GPT-OSS → Ling |
+| Analytical controls | 30 numerical bases × 3 variants × 2 judges = 180 scheduled judgments |
+| Counterfactual | 60 wrong-key tests using the existing clean judge responses, without new API requests |
 
-Each baseline reuses its corresponding generated question rather than invoking the generator again. There are 60 planned API calls before retries or skipped stages.
+Control templates: distance conversion, revolutions, reduction gearbox, travel distance, differential-drive yaw rate and static torque. Each base generates a single-answer, multiple-equivalent-answer and no-correct-answer variant. Options and execution order are shuffled using seed 31001. The earlier 30-slot run is retained separately as a pilot. Baselines reuse main generation objects.
 
 ## 📊 Experimental results
 
-Recorded benchmark: December 1, 2026 · Run ID `1796123387670-69ne9i0`.
+Run ID: `1796131343016-0lz2lwo` · December 1, 2026 · elapsed 6,086.558 s.
 
-| Requested slots | Valid generations | Completed judgments | Accepted |
+| Scheduled main slots | Valid generations | Valid judgments | Gate accepted |
 | :---: | :---: | :---: | :---: |
-| 30 | 28 | 27 | 26 |
-| API attempts | Reported total tokens | Recorded API cost | Wall-clock duration |
-| 65 | 75,224 | US$ 0.01023 | 6 min 04 s |
+| 300 | 264 | 251 | 238 |
+| API attempts | Reported tokens | Main cost (USD) | Full cost (USD) |
+| 844 | 1,033,266 | 0.0922467446 | 0.1237154272 |
 
-The acceptance yield was 26/30 (86.67%). Among completed judgments, 26/27 (96.30%) were accepted. This is a model-based acceptance rate, not independently established scientific accuracy.
+Final yield: 79.33% (238/300). Exact key agreement: 95.62% (240/251 valid judgments). Full-gate acceptance among valid judgments: 94.82% (238/251).
 
-<p align="center"><img src="assets/benchmark-outcomes.svg" alt="Accepted, rejected and failed slots by difficulty" width="100%"></p>
+<img src="assets/benchmark-outcomes.svg" alt="Main benchmark outcomes by difficulty" width="100%">
 
 | Outcome | Ling → GPT-OSS | GPT-OSS → Ling |
 |---|---:|---:|
-| Scheduled | 15 | 15 |
-| Valid generations | 13 | 15 |
-| Completed judgments | 13 | 14 |
-| Accepted | 13 | 13 |
-| Semantic rejection | 0 | 1 |
-| Terminal processing failure | 2 | 1 |
+| Scheduled | 150 | 150 |
+| Valid generations | 114 | 150 |
+| Valid judgments | 114 | 137 |
+| Exact key agreement | 111 | 129 |
+| Accepted | 109 | 129 |
+| Semantic rejection | 5 | 8 |
+| Terminal processing failure | 36 | 13 |
 
-<p align="center"><img src="assets/api-latency.svg" alt="Mean API latency by model and role" width="100%"></p>
+### 🔬 Analytical validation
 
-### Computational profile
+| Variant | Valid judgments | Exact sets |
+|---|---:|---:|
+| Clean | 60/60 | 60/60 |
+| Multiple correct | 59/60 | 53/59 |
+| No correct answer | 48/60 | 48/48 |
+| Total | 167/180 | 161/167 |
 
-| Model / role | Calls | Reported total tokens | Recorded cost (USD) |
+Conditional exact-set accuracy: 96.41%. Operational exact-set accuracy (including failed judgments in the denominator): 89.44%. The gate rejected 105/107 completed invalid control judgments (98.13%). Two multiple-answer controls were accepted; 13 invalid control judgments failed. All 60 wrong-key counterfactuals were rejected, including 41 genuine clean-to-corrupted decision flips; 19 clean versions were already rejected for difficulty. Clean-control exact answer solving (60/60) and full-gate acceptance (41/60) are distinct metrics.
+
+<img src="assets/control-templates.svg" alt="Exact answer sets, mismatches and failures by template" width="100%">
+
+### ⚡ Computational profile
+
+<img src="assets/api-latency.svg" alt="API latency by role" width="100%">
+
+<img src="assets/cost.svg" alt="Cost by pipeline" width="100%">
+
+The main run used 646 API attempts; the control experiment used 198. In total, 162 attempts failed, including 144 length-terminated responses. All recorded calls reported token usage and cost. Provider routing and reasoning-token telemetry require caution when interpreting inference comparisons.
+
+### 🎯 Diversity and key positions
+
+<img src="assets/key-positions.svg" alt="Generated answer-key distribution by model" width="100%">
+
+There were 22 repeated normalized stems, all among accepted items, giving 216 distinct accepted stems. No semantic deduplication or student-level difficulty calibration is asserted. The key-position imbalance motivates option randomization and key remapping.
+
+### 📈 Descriptive uncertainty
+
+| Metric | Estimate | Wilson 95% interval | Cluster-bootstrap 95% interval |
 |---|---:|---:|---:|
-| Ling / generator | 18 | 28,517 | 0.002341 |
-| Ling / judge | 17 | 21,739 | 0.002177 |
-| GPT-OSS / generator | 17 | 13,297 | 0.003431 |
-| GPT-OSS / judge | 13 | 11,671 | 0.002285 |
+| Main yield | 79.33% | 74.39–83.53% | 74.33–84.67% |
+| Key agreement | 95.62% | 92.32–97.54% | 91.90–98.81% |
+| Conditional control exact sets | 96.41% | 92.38–98.34% | 93.57–98.80% |
+| Operational control exact sets | 89.44% | 84.10–93.14% | 85.56–93.33% |
+| Invalid-control rejection (valid judgments) | 98.13% | 93.44–99.49% | 95.33–100% |
 
-Ten API attempts failed: eight due to incomplete output at the token limit and two due to invalid question schemas. The benchmark records successful retries as well as terminal failures. Provider routing varies across calls; latency and cost therefore describe this particular deployment and execution, not intrinsic model performance. Provider-reported reasoning-token fields also require caution when they exceed reported completion tokens.
-
-### 🔍 Technical review
-
-A supplementary AI-assisted review assessed all 28 valid questions: 16 were accepted and 12 flagged for revision. This review is exploratory and not a human-validated ground truth. Human verification remains pending in the supplied review file. Agreement between generator and judge does not establish scientific correctness, and no classroom learning outcomes have yet been measured.
+Cluster resampling uses ten matched repetitions or 30 analytical bases, with 20,000 draws and seed 31001. These are descriptive intervals for the observed design. Analytical ground truth applies to the constructed numerical controls, not all generated robotics content.
 
 ## 🚀 Quick start
 
-### Run with Expo Snack
-
-1. Open [Expo Snack](https://snack.expo.dev/) and create a new project.
-2. Copy the contents of [RoboQuiz_App.js](RoboQuiz_App.js) into the Snack project's `App.js`.
-3. Add the Expo dependencies `expo-file-system` and `expo-sharing`. Use a compatible Expo SDK supporting `expo-file-system/legacy`.
-4. Obtain a personal [OpenRouter API key](https://openrouter.ai/keys). Configure `LING_API_KEY` in a private development copy; optionally configure `GPT_OSS_API_KEY` or leave it empty to reuse the first key.
-5. Run in the web preview or a compatible Expo client. Choose Quiz Mode or Open Benchmark.
+1. Open [Expo Snack](https://snack.expo.dev/) and copy [RoboQuiz_App.js](RoboQuiz_App.js) into its `App.js`.
+2. Add `expo-file-system` (compatible SDK including `/legacy`) and `expo-sharing`.
+3. Configure your private [OpenRouter API key](https://openrouter.ai/keys) in `LING_API_KEY`. The second key can remain empty to reuse the first.
+4. Run the web preview. Select Quiz Mode or **Open Benchmark → Run Full Benchmark (300 + controls)**.
+5. Keep the same browser and origin for IndexedDB checkpoints; export all five files before deleting a run.
 
 > [!WARNING]
-> Never publish real API keys or distribute a client application containing secrets. Client-side credentials are visible to users. Use private testing only; a production deployment should use a secure server-side API proxy. OpenRouter requests may incur charges.
-
-### Run the benchmark
-
-Select **Open Benchmark → Run Benchmark (30 questions)**. The application saves stage checkpoints in browser local storage or the native document directory. Pause/resume is available; export all four files after completion. Export before deleting an existing run.
+> Never commit real API keys. Client-side keys are visible to users; use a server-side proxy for production. API usage may incur charges.
 
 ## 📁 Research artifacts
 
-All links below point to the actual files in this repository.
-
-| Artifact | Contents |
+| File | Purpose |
 |---|---|
-| [Application source](RoboQuiz_App.js) | React Native implementation |
-| [Full JSON](roboquiz_1796123387670-69ne9i0_results.json) | Configuration, questions, raw API logs and run summary |
-| [Results CSV](roboquiz_1796123387670-69ne9i0_results.csv) | 60 condition-level rows, including reused baselines |
-| [API calls CSV](roboquiz_1796123387670-69ne9i0_api_calls.csv) | 65 individual API attempts |
-| [Human review template](roboquiz_1796123387670-69ne9i0_human_review.csv) | Blinded questions for independent assessment |
-| [AI-assisted technical review](RoboQuiz_Expert_Review.csv) | 28 reviewed questions, comments and pending human confirmation |
+| [Application v3](RoboQuiz_App.js) | Exact tested source |
+| [Main results CSV](data/benchmark_v3/results.csv) | 600 condition rows reusing 300 slots |
+| [API calls CSV](data/benchmark_v3/api_calls.csv) | 844 attempts |
+| [Analytical controls CSV](data/benchmark_v3/controls.csv) | 180 scheduled judgments and counterfactual outcomes |
+| [Human-review worksheet](data/benchmark_v3/human_review.csv) | 264 blinded items; human ratings not completed |
+| [Raw JSON parts](data/benchmark_v3/raw_parts/) | Original complete JSON stored in five byte-verifiable contiguous segments |
+| [Reconstruction script](scripts/reconstruct_json.py) | Recreates exact original JSON |
+| [Analysis script](scripts/analyze.py) | Independent audit, intervals and regenerated plots |
+| [Offline tests](scripts/test_core.cjs) | Synthetic tests, not experimental results |
 
-The JSON and CSV files preserve the observed experimental records. Figures in `assets/` summarize these data; they do not represent new experiments.
+The 12.1 MB raw JSON is stored in five ordered segments due to a single-transfer limit. Reconstruct it locally with the provided script. The resulting SHA-256 must equal `7648a696b6942544a6372e6320772576108ea28d388a0aab32f847aaa511ba27`. The original duplicate JSON export was byte-identical and is not counted as a second experiment.
 
-## 🎓 Educational applications and future work
+```bash
+python scripts/reconstruct_json.py
+python -m pip install -r requirements.txt
+python scripts/analyze.py
+node scripts/test_core.cjs
+```
 
-RoboQuiz-Judge is designed for robotics practice, formative assessment and teacher-assisted question-bank preparation. Future work includes classroom evaluation with students and instructors, independent expert annotation, measuring learning outcomes and difficulty calibration, testing additional LLM pairs, controlling inference providers, and larger repeated benchmarks. It is a research prototype rather than a certified assessment system.
+Analysis generates local figures in `derived_figures/`; README graphics are compact SVG summaries of the same observations. The main and control data are not pooled with the pilot.
+
+### Pilot archive (v2.1)
+
+The original files remain at their original repository paths for provenance: [source v2.1](data/pilot/RoboQuiz_App_v2.1.js), [pilot JSON](roboquiz_1796123387670-69ne9i0_results.json), [pilot results](roboquiz_1796123387670-69ne9i0_results.csv), [pilot API calls](roboquiz_1796123387670-69ne9i0_api_calls.csv), [pilot human worksheet](roboquiz_1796123387670-69ne9i0_human_review.csv), [exploratory AI-assisted review](RoboQuiz_Expert_Review.csv). The exploratory review is not human-validated ground truth and is not used to estimate accuracy in the expanded experiment.
+
+## 🎓 Future work
+
+Classroom studies with instructors and students, independent expert review, item-difficulty calibration, additional LLM pairs, provider-controlled experiments, answer randomization and extension of the analytical controls to complex robotics tasks. No learning outcomes are claimed by this benchmark.
 
 ## 📚 Citation
 
-If you use the software or dataset, cite the [RoboQuiz-Judge repository](https://github.com/vitor-souza-ime/roboquiz-judge), version 2.1.0, and the benchmark run identifier above. A research manuscript is in preparation; no publication status or DOI is asserted here.
+Please cite the repository, version 3.0.0 and run ID `1796131343016-0lz2lwo`. The IEEE-format manuscript is in preparation; no published DOI or acceptance is asserted.
 
 ---
 
-<div align="center">
-
-🤖 Robotics Education · 🧠 Large Language Models · 📊 Reproducible Experiments
-
-</div>
+<div align="center">🤖 Robotics Education · 🧠 Cross-LLM Validation · 📊 Reproducible Experiments</div>
